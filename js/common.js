@@ -20,9 +20,14 @@ async function sbApi(a, d) {
       return { success: true, email: session.user.email };
     }
     case "getForms": {
-      const rows = q(await SB.from("forms").select("id,company_name,form_title,status,fields,updated_at,responses(count)").order("updated_at", { ascending: false }));
-      return { success: true, forms: rows.map(f => ({ ...f, response_count: (f.responses[0] || {}).count || 0 })) };
+      const { data: { session } } = await SB.auth.getSession(), uid = session.user.id, me = (session.user.email || "").toLowerCase();
+      const rows = q(await SB.from("forms").select("id,owner,company_name,form_title,status,fields,updated_at,responses(count)").order("updated_at", { ascending: false }));
+      const sh = q(await SB.from("form_shares").select("form_id,role").eq("email", me)), roleOf = Object.fromEntries(sh.map(x => [x.form_id, x.role]));
+      return { success: true, forms: rows.map(f => ({ ...f, role: f.owner === uid ? "owner" : (roleOf[f.id] || "viewer"), response_count: (f.responses[0] || {}).count || 0 })) };
     }
+    case "listShares": return { success: true, shares: q(await SB.from("form_shares").select("email,role,created_at").eq("form_id", d.form_id).order("created_at")) };
+    case "addShare": q(await SB.from("form_shares").upsert({ form_id: d.form_id, email: d.email, role: d.role === "editor" ? "editor" : "viewer" })); return { success: true };
+    case "removeShare": q(await SB.from("form_shares").delete().eq("form_id", d.form_id).eq("email", d.email)); return { success: true };
     case "getForm": {
       if (d.admin) { const r = await SB.from("forms").select("*").eq("id", d.id).maybeSingle(); if (!q(r)) throw new Error("Form not found."); return { success: true, form: r.data }; }
       const f = q(await SB.rpc("get_public_form", { p_id: d.id }));
