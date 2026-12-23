@@ -193,3 +193,5 @@ th{background:#f8fafc;color:var(--mut)}th,td{border-bottom:1px solid var(--line)
 .fc-stat{width:230px;flex:none}.fc-num{margin-top:0}
 .fc-actions{margin-top:0;flex:none;justify-content:flex-end;max-width:340px}
 @media(max-width:980px){.fcard{flex-wrap:wrap}.fc-stat{width:100%;flex:1 1 100%}.fc-actions{max-width:none;justify-content:flex-start}}
+
+.share-row{display:flex;gap:8px;align-items:flex-end;margin:12px 0}.share-row input{flex:1;margin:0}.share-row select{width:auto;margin:0}
