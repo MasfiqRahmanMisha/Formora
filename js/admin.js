@@ -149,18 +149,19 @@ function renderForms() {
   $("avatar").textContent = ((adminName || $("me").textContent || "A")[0] || "A").toUpperCase();
   $("heroDate").textContent = new Date().toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
   $("formsList").innerHTML = forms.length ? forms.map((f, i) => {
-    const n = f.response_count || 0, pct = total ? Math.round(n / total * 100) : 0, on = f.status === "published";
+    const n = f.response_count || 0, pct = total ? Math.round(n / total * 100) : 0, on = f.status === "published", role = f.role || "owner", own = role === "owner", canEdit = role !== "viewer";
     return `<div class="fcard c${i % 4}">
       <div class="fc-main"><div class="ico">${FILE_ICON}</div><div class="grow">
-        <div class="fc-title"><h3>${esc(f.form_title)}</h3><span class="pillb ${on ? "ok" : ""}">${on ? "Published" : "Draft"}</span></div>
+        <div class="fc-title"><h3>${esc(f.form_title)}</h3><span class="pillb ${on ? "ok" : ""}">${on ? "Published" : "Draft"}</span>${own ? "" : `<span class="pillb">Shared · ${role === "editor" ? "Editor" : "Viewer"}</span>`}</div>
         <p class="muted">${esc(f.company_name)}</p><p class="muted fc-meta">${f.fields.length} fields · Updated ${esc(f.updated_at ? new Date(f.updated_at).toLocaleDateString() : "-")}</p></div></div>
       <div class="fc-stat"><div class="fc-num"><strong>${n}</strong><span>Responses</span></div>
         <div class="prog"><span>Share of all responses</span><b>${pct}%</b></div><div class="track"><i style="width:${pct}%"></i></div></div>
       <div class="fc-actions">
         <button class="btn sm c" onclick="showResp('${f.id}')">Responses</button>
-        <button class="btn sm" onclick="openBuilder('${f.id}')">Edit</button>
+        ${canEdit ? `<button class="btn sm" onclick="openBuilder('${f.id}')">Edit</button>` : ""}
         ${on ? `<button class="btn sm" onclick="window.open('${link(f.id)}','_blank')">Open</button><button class="btn sm" onclick="copyLink('${f.id}')">Copy link</button>` : ""}
-        <button class="btn sm danger" onclick="delForm('${f.id}')">Delete</button></div></div>`;
+        ${own && SB ? `<button class="btn sm" onclick="openShare('${f.id}')">Share</button>` : ""}
+        ${own ? `<button class="btn sm danger" onclick="delForm('${f.id}')">Delete</button>` : ""}</div></div>`;
   }).join("") : '<div class="fempty" style="grid-column:1/-1">No forms yet. Click “+ New form” to create your first one.</div>';
 }
 const copyLink = id => navigator.clipboard.writeText(link(id)).then(() => toast("Link copied"));
@@ -329,3 +330,24 @@ function exportCsv() {
 }
 $("yr").textContent = new Date().getFullYear();
 boot();
+
+/* ---------- share access (Viewer / Editor) ---------- */
+let shareId = null, shs = [];
+function openShare(id) { shareId = id; $("shEmail").value = ""; $("sm").classList.remove("hidden"); loadShares(); }
+async function loadShares() {
+  try {
+    shs = (await call("listShares", { form_id: shareId })).shares;
+    $("shList").innerHTML = shs.length ? shs.map((s, i) => `<div class="item"><div class="grow"><b>${esc(s.email)}</b></div>
+      <span class="badge">${s.role === "editor" ? "Editor" : "Viewer"}</span><button class="btn sm danger" onclick="removeShare(${i})">Remove</button></div>`).join("")
+      : '<div class="empty">Not shared with anyone yet.</div>';
+  } catch (e) { toast(e.message, "err"); }
+}
+async function addShare() {
+  const email = $("shEmail").value.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return toast("Enter a valid email", "err");
+  try { await call("addShare", { form_id: shareId, email, role: $("shRole").value }); $("shEmail").value = ""; toast("Access given"); loadShares(); }
+  catch (e) { toast(e.message, "err"); }
+}
+async function removeShare(i) {
+  try { await call("removeShare", { form_id: shareId, email: shs[i].email }); toast("Access removed"); loadShares(); } catch (e) { toast(e.message, "err"); }
+}
