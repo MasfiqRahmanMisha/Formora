@@ -119,6 +119,11 @@
 </div>
 <div id="dm" class="modal hidden"><div class="modal-box wide"><div class="modal-head"><h2>Response details</h2><button class="x" onclick="$('dm').classList.add('hidden')">×</button></div>
   <div id="dBody"></div><div class="actions"><button class="btn" onclick="$('dm').classList.add('hidden')">Close</button></div></div></div>
+<div id="sm" class="modal hidden"><div class="modal-box">
+  <div class="modal-head"><h2>Share form</h2><button class="x" onclick="$('sm').classList.add('hidden')">×</button></div>
+  <p class="muted">The person must sign in with this same email. The form then appears on their dashboard.</p>
+  <div class="share-row"><input id="shEmail" type="email" placeholder="name@example.com"><select id="shRole"><option value="viewer">Viewer</option><option value="editor">Editor</option></select><button class="btn pri" onclick="addShare()">Add</button></div>
+  <div id="shList"></div></div></div>
 <div id="capHost"></div>
 
 <div id="fm" class="modal hidden"><div class="modal-box">
