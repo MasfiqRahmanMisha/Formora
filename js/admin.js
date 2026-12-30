@@ -11,7 +11,8 @@ const CHOICE = t => ["dropdown", "radio", "checkbox"].includes(t);
 const safeUrl = u => /^https:\/\/(drive|docs)\.google\.com\//.test(u) ? u : "";
 const fid = () => "f_" + [...crypto.getRandomValues(new Uint8Array(8))].map(b => (b % 36).toString(36)).join("");
 
-function view(n) { ["dash", "builder", "resp"].forEach(p => $(p).classList.toggle("hidden", p !== n)); scrollTo(0, 0); }
+let authed = false;
+function view(n) { ["dash", "builder", "resp"].forEach(p => $(p).classList.toggle("hidden", p !== n)); document.title = { dash: "Formora Admin", builder: "Form builder · Formora", resp: "Responses · Formora" }[n]; scrollTo(0, 0); }
 function gate(ok) { $("loginPage").classList.toggle("hidden", ok); $("app").classList.toggle("hidden", !ok); }
 function busy(b) { saving = b; $("btnDraft").disabled = $("btnPub").disabled = b; }
 
@@ -28,7 +29,8 @@ function setMode(m) {
   $("aSend").textContent = su ? "Create account" : "Log in";
 }
 const userName = u => (u && u.user_metadata && (u.user_metadata.full_name || u.user_metadata.name)) || "";
-function showLogin() { gate(false); step("email"); setMode("login"); }
+function showLogin() {
+  authed = false; gate(false); step("email"); setMode("login"); }
 $("tLogin").onclick = () => setMode("login"); $("tSignup").onclick = () => setMode("signup");
 $("aBack").onclick = () => { clearInterval(tick); step("email"); };
 $("gbtn").onclick = () => !SB ? toast("Preview only: Google login needs Supabase", "err") : SB.auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.origin + location.pathname } });
@@ -122,11 +124,11 @@ $("resetForm").onsubmit = async e => {
   toast("Password updated", "ok"); boot();
 };
 
-function enter(email, name) { adminName = name || ""; $("me").textContent = name || email || ""; gate(true); refresh(); }
+function enter(email, name) { adminName = name || ""; $("me").textContent = name || email || ""; gate(true); authed = true; route(); }
 async function boot() {
   let c; try { c = await api("config"); } catch (e) { return toast(e.message, "err"); }
   if (!c.auth && new URLSearchParams(location.search).has("login")) return showLogin();   // preview the login screen in demo mode: index.html?login
-  if (!c.auth) { $("logout").classList.add("hidden"); $("demoBar").classList.remove("hidden"); gate(true); return refresh(); }
+  if (!c.auth) { $("logout").classList.add("hidden"); $("demoBar").classList.remove("hidden"); gate(true); authed = true; return route(); }
   const { data: { session } } = await SB.auth.getSession();
   if (!session) return showLogin();
   try { await call("auth"); enter(session.user.email, userName(session.user)); }
@@ -135,7 +137,7 @@ async function boot() {
 $("logout").onclick = async () => { if (SB) await SB.auth.signOut(); showLogin(); };
 
 /* ---------- dashboard ---------- */
-async function refresh() {
+async function loadDash() {
   view("dash");
   try { forms = (await call("getForms")).forms; } catch (e) { toast(e.message, "err"); }
   renderForms();
@@ -167,12 +169,12 @@ function renderForms() {
 const copyLink = id => navigator.clipboard.writeText(link(id)).then(() => toast("Link copied"));
 async function delForm(id) {
   if (!confirm("Delete this form together with all its responses and files? This cannot be undone.")) return;
-  try { await call("deleteForm", { form_id: id }); toast("Form deleted"); refresh(); } catch (e) { toast(e.message, "err"); }
+  try { await call("deleteForm", { form_id: id }); toast("Form deleted"); loadDash(); } catch (e) { toast(e.message, "err"); }
 }
 
 /* ---------- builder ---------- */
 const V = { companyName: "company_name", formTitle: "form_title", address: "address", phone: "phone", email: "email", website: "website", footerText: "footer_text", formDesc: "description" };
-async function openBuilder(id) {
+async function _openBuilder(id) {
   cur = null; fields = []; logo = ""; rmLogo = false; $("logoFile").value = ""; banner = ""; rmBannerFlag = false; $("bannerFile").value = ""; $("surveyMode").checked = false; $("thanksMsg").value = "";
   Object.keys(V).forEach(k => $(k).value = "");
   let f = null;
@@ -248,8 +250,11 @@ async function saveForm(status) {
 }
 
 /* ---------- responses ---------- */
-async function showResp(id) {
+async function _showResp(id) {
+  if (!forms.find(f => f.id === id)) { try { forms = (await call("getForms")).forms; } catch (e) { toast(e.message, "err"); } }   // opened from a direct link / refresh
   rf = forms.find(f => f.id === id); resp = [];
+  if (!rf) { toast("Form not found", "err"); location.hash = "#/"; return; }
+  document.title = rf.form_title + " · Responses · Formora";
   $("rTitle").textContent = rf.form_title; $("rSearch").value = $("rFrom").value = $("rTo").value = ""; view("resp");
   $("rBody").innerHTML = '<tr><td class="empty" colspan="9">Loading…</td></tr>';
   try { resp = (await call("getResponses", { form_id: id })).responses; } catch (e) { toast(e.message, "err"); }
@@ -265,40 +270,87 @@ function filtered() {
   });
 }
 function clearFilters() { $("rSearch").value = $("rFrom").value = $("rTo").value = ""; renderResp(); }
+const PAL = ["#1a73c7", "#0fa968", "#f07b0c", "#8b3dea", "#e0457b", "#14a3b8", "#c9a400", "#6b7280"];
+const pct = (n, t) => t ? Math.round(n / t * 100) : 0;
+function hbars(m, tot, ord) {
+  const e = ord ? Object.entries(m) : Object.entries(m).sort((a, b) => b[1] - a[1]), mx = Math.max(1, ...e.map(x => x[1]));
+  return e.map(([k, n]) => `<div class="bar"><span title="${esc(k)}">${esc(k)}</span><i><b style="width:${Math.round(n / mx * 100)}%"></b></i><em>${n} · ${pct(n, tot)}%</em></div>`).join("");
+}
+function pie(m) {
+  const e = Object.entries(m).sort((a, b) => b[1] - a[1]), tot = e.reduce((n, x) => n + x[1], 0); let acc = 0;
+  const stops = e.map(([, n], i) => { const s = acc / tot * 100; acc += n; return `${PAL[i % 8]} ${s}% ${acc / tot * 100}%`; }).join(",");
+  return `<div class="pie-wrap"><div class="pie" style="background:conic-gradient(${stops})"></div><div class="legend">${e.map(([k, n], i) =>
+    `<div><i style="background:${PAL[i % 8]}"></i><span title="${esc(k)}">${esc(k)}</span><b>${n} (${pct(n, tot)}%)</b></div>`).join("")}</div></div>`;
+}
+function colchart(items, color) {
+  const mx = Math.max(1, ...items.map(x => x[1]));
+  return `<div class="cols">${items.map(([k, n]) => `<div class="col"><em>${n}</em><i style="height:${Math.max(3, Math.round(n / mx * 100))}%${color ? ";background:" + color : ""}"></i><span>${esc(k)}</span></div>`).join("")}</div>`;
+}
 function summary(rows) {
   if (!rows.length) return "";
-  const bars = (m, ord) => { const e = ord ? Object.entries(m) : Object.entries(m).sort((a, b) => b[1] - a[1]).slice(0, 8), mx = Math.max(1, ...e.map(x => x[1]));
-    return e.map(([k, n]) => `<div class="bar"><span title="${esc(k)}">${esc(k)}</span><i><b style="width:${Math.round(n / mx * 100)}%"></b></i><em>${n}</em></div>`).join(""); };
-  const days = {}; rows.forEach(([r]) => { const k = new Date(r.submitted_at).toLocaleDateString(); days[k] = (days[k] || 0) + 1; });
-  const dates = rows.map(([r]) => new Date(r.submitted_at)), last = new Date(Math.max(...dates)), first = new Date(Math.min(...dates));
-  let out = `<div class="card"><h3>Overview</h3><div class="muted">Total: <b>${rows.length}</b><br>First: ${esc(first.toLocaleString())}<br>Latest: ${esc(last.toLocaleString())}</div></div>
-    <div class="card"><h3>Responses per day</h3>${bars(days)}</div>`;
-  rf.fields.filter(f => CHOICE(f.type)).forEach(f => {
-    const m = {}; rows.forEach(([r]) => String(r[f.id] || "").split(", ").filter(Boolean).forEach(v => m[v] = (m[v] || 0) + 1));
-    if (Object.keys(m).length) out += `<div class="card"><h3>${esc(f.label)}</h3>${bars(m)}</div>`;
-  });
-  rf.fields.filter(f => f.type === "scale").forEach(f => {
-    const max = f.max || 5, m = {}; for (let i = 1; i <= max; i++) m[i] = 0;
-    let n = 0, t = 0; rows.forEach(([r]) => { const v = parseInt(r[f.id], 10); if (v >= 1 && v <= max) { m[v]++; n++; t += v; } });
-    if (n) out += `<div class="card"><h3>${esc(f.label)}</h3><p class="muted">Average ${(t / n).toFixed(2)} / ${max} · ${n} answers</p>${bars(m, true)}</div>`;
+  const N = rows.length, card = (t, sub, body, cls = "") => `<div class="card q ${cls}"><h3>${esc(t)}</h3><p class="muted">${sub}</p>${body}</div>`;
+  const dates = rows.map(([r]) => new Date(r.submitted_at)), days = {};
+  dates.forEach(d => { const k = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); days[k] = (days[k] || 0) + 1; });
+  const dayItems = Object.entries(days).sort().slice(-14).map(([k, n]) => [k.slice(5), n]);
+  let out = card("Overview", `${N} response${N > 1 ? "s" : ""}`, `<div class="stat3"><div><b>${N}</b>Total</div><div><b>${esc(new Date(Math.max(...dates)).toLocaleDateString())}</b>Latest</div><div><b>${esc(new Date(Math.min(...dates)).toLocaleDateString())}</b>First</div></div>` + colchart(dayItems), "full");
+  rf.fields.filter(f => f.type !== "signature").forEach(f => {
+    const vals = rows.map(([r]) => String(r[f.id] || "")).filter(Boolean), n = vals.length;
+    if (f.type === "photo") {
+      const ps = rows.map(([r]) => (r.files || {})[f.id]).filter(Boolean);
+      return void (out += card(f.label, `${ps.length} photo${ps.length === 1 ? "" : "s"}`, `<div class="thumbs">${ps.slice(0, 12).map(p => `<img data-p="${esc(p)}" onclick="zoomImg(this)" alt="">`).join("")}</div>`));
+    }
+    if (f.type === "radio" || f.type === "dropdown") {
+      const m = {}; vals.forEach(v => m[v] = (m[v] || 0) + 1);
+      return void (out += card(f.label, `${n} response${n === 1 ? "" : "s"}`, n ? pie(m) : ""));
+    }
+    if (f.type === "checkbox") {
+      const m = {}; vals.forEach(v => v.split(", ").filter(Boolean).forEach(x => m[x] = (m[x] || 0) + 1));
+      return void (out += card(f.label, `${n} response${n === 1 ? "" : "s"}`, hbars(m, n)));
+    }
+    if (f.type === "scale") {
+      const max = f.max || 5, m = {}; for (let i = 1; i <= max; i++) m[i] = 0;
+      let t = 0, c = 0; vals.forEach(v => { const x = parseInt(v, 10); if (x >= 1 && x <= max) { m[x]++; c++; t += x; } });
+      return void (out += card(f.label, `${c} answers · average ${c ? (t / c).toFixed(2) : "-"} / ${max}`, colchart(Object.entries(m), "#0fa968")));
+    }
+    let body = "";
+    if (f.type === "number") {
+      const nums = vals.map(Number).filter(isFinite);
+      if (nums.length) body += `<div class="stat3"><div><b>${Math.min(...nums)}</b>Min</div><div><b>${+(nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(2)}</b>Average</div><div><b>${Math.max(...nums)}</b>Max</div></div>`;
+    }
+    const one = v => `<div class="ans">${esc(v)}</div>`;
+    body += vals.slice(0, 5).map(one).join("") + (n > 5 ? `<details><summary>Show all ${n} answers</summary>${vals.slice(5, 200).map(one).join("")}</details>` : "");
+    out += card(f.label, `${n} response${n === 1 ? "" : "s"}`, body);
   });
   return '<div class="sum">' + out + "</div>";
 }
+async function urls(list) {          // signed links for private images (demo mode keeps the image itself)
+  const m = {}; list.forEach(p => m[p] = p.startsWith("data:") ? p : "");
+  const real = list.filter(p => !p.startsWith("data:"));
+  if (SB && real.length) { try { Object.assign(m, (await call("signUrls", { paths: real, expires: 3600 })).urls); } catch (e) { toast(e.message, "err"); } }
+  return m;
+}
+async function hydrate(root) {
+  const imgs = [...root.querySelectorAll("img[data-p]")]; if (!imgs.length) return;
+  const m = await urls([...new Set(imgs.map(i => i.dataset.p))]); imgs.forEach(i => { i.src = m[i.dataset.p] || ""; });
+}
+function zoomImg(el) { $("lbImg").src = el.src; $("lb").classList.remove("hidden"); }
 function renderResp() {
   const cols = rf.fields.filter(f => NOFILE(f.type)).slice(0, 4), rows = filtered();
   $("rCount").textContent = rows.length + " of " + resp.length + " responses";
-  $("rSummary").innerHTML = summary(rows);
+  $("rSummary").innerHTML = summary(rows); hydrate($("rSummary"));
   $("rHead").innerHTML = "<tr><th>Submitted</th>" + cols.map(c => `<th>${esc(c.label)}</th>`).join("") + "<th></th></tr>";
   $("rBody").innerHTML = rows.length ? rows.map(([r, i]) => `<tr class="click" onclick="showDetail(${i})"><td>${esc(when(r.submitted_at))}</td>` +
     cols.map(c => `<td>${esc(r[c.id] || "-")}</td>`).join("") + '<td><button class="btn sm">View</button></td></tr>').join("")
     : `<tr><td class="empty" colspan="${cols.length + 2}">No responses found.</td></tr>`;
 }
 function showDetail(i) {
-  const r = resp[i];
+  const r = resp[i], fl = r.files || {};
   $("dBody").innerHTML = '<div class="dl"><b>Submitted</b><span>' + esc(when(r.submitted_at)) + "</span>" +
-    rf.fields.filter(f => NOFILE(f.type)).map(f => `<b>${esc(f.label)}</b><span>${esc(r[f.id] || "-")}</span>`).join("") +
+    rf.fields.filter(f => f.type !== "signature").map(f => f.type === "photo"
+      ? `<b>${esc(f.label)}</b><span>${fl[f.id] ? `<img class="dimg" data-p="${esc(fl[f.id])}" onclick="zoomImg(this)" alt="">` : "-"}</span>`
+      : `<b>${esc(f.label)}</b><span>${esc(r[f.id] || "-")}</span>`).join("") +
     (r.pdf_path ? '<b>PDF</b><span><button class="btn sm" onclick="openPdf(' + i + ')">Open saved PDF</button></span>' : "") + "</div>";
-  $("dm").classList.remove("hidden");
+  $("dm").classList.remove("hidden"); hydrate($("dBody"));
 }
 async function openPdf(i) {
   const { data, error } = await SB.storage.from("pdfs").createSignedUrl(resp[i].pdf_path, 120);
@@ -321,12 +373,20 @@ async function exportPdf() {
     pdf.save(rf.form_title.replace(/[^a-z0-9]/gi, "_") + "_responses.pdf");
   } catch (e) { toast("PDF failed: " + e.message, "err"); } finally { b.disabled = false; b.textContent = "Download PDF"; }
 }
-function exportCsv() {
+async function exportCsv() {
   const list = filtered().map(([r]) => r); if (!list.length) return toast("No responses to export", "err");
-  const cols = rf.fields.filter(x => NOFILE(x.type)), cell = v => { v = String(v ?? ""); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
-  const lines = [["Submitted", ...cols.map(c => c.label)].map(cell).join(",")].concat(list.map(r => [when(r.submitted_at), ...cols.map(c => r[c.id] || "")].map(cell).join(",")));
+  const cols = rf.fields.filter(x => NOFILE(x.type)), photos = rf.fields.filter(x => x.type === "photo");
+  const cell = v => { v = String(v ?? ""); if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; return '"' + v.replace(/"/g, '""') + '"'; };
+  let m = {};
+  if (SB) {   // every photo and PDF becomes a download link (valid 7 days)
+    const ps = []; list.forEach(r => { Object.values(r.files || {}).forEach(p => ps.push(p)); if (r.pdf_path) ps.push(r.pdf_path); });
+    if (ps.length) { try { m = (await call("signUrls", { paths: [...new Set(ps)], expires: 604800 })).urls; } catch (e) { return toast(e.message, "err"); } }
+  }
+  const head = ["Submitted", ...cols.map(c => c.label), ...photos.map(p => p.label + " (image link)"), "PDF link"];
+  const lines = [head.map(cell).join(",")].concat(list.map(r => [when(r.submitted_at), ...cols.map(c => r[c.id] || ""), ...photos.map(p => m[(r.files || {})[p.id]] || ""), m[r.pdf_path] || ""].map(cell).join(",")));
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" }));
   a.download = rf.form_title.replace(/[^a-z0-9]/gi, "_") + "_responses.csv"; a.click(); URL.revokeObjectURL(a.href);
+  if (SB) toast("Image and PDF links in the CSV work for 7 days");
 }
 $("yr").textContent = new Date().getFullYear();
 boot();
@@ -351,3 +411,26 @@ async function addShare() {
 async function removeShare(i) {
   try { await call("removeShare", { form_id: shareId, email: shs[i].email }); toast("Access removed"); loadShares(); } catch (e) { toast(e.message, "err"); }
 }
+
+/* ---------- page URLs (hash routes: back button, refresh and shared links all work) ----------
+   #/  dashboard · #/new  new form · #/edit/<id>  edit form · #/responses/<id>  responses */
+const FID_RE = /^F[A-Za-z0-9]{9}$/, hk = () => (location.hash && location.hash !== "#") ? location.hash : "#/";
+const trail = [hk()];                                   // pages opened inside the app (so Back never leaves the site)
+const openBuilder = id => { location.hash = id ? "#/edit/" + id : "#/new"; };
+const showResp = id => { location.hash = "#/responses/" + id; };
+function refresh() { if (hk() === "#/") loadDash(); else location.hash = "#/"; }
+function goBack() { if (trail.length > 1) history.back(); else location.hash = "#/"; }
+function route() {
+  if (!authed) return;
+  const m = hk().match(/^#\/([a-z]*)\/?([A-Za-z0-9]*)/) || [], page = m[1], id = m[2];
+  if (page === "new") return _openBuilder();
+  if (page === "edit" && FID_RE.test(id)) return _openBuilder(id);
+  if (page === "responses" && FID_RE.test(id)) return _showResp(id);
+  return loadDash();
+}
+window.addEventListener("hashchange", () => {
+  const h = hk();
+  if (trail.length > 1 && trail[trail.length - 2] === h) trail.pop(); else if (trail[trail.length - 1] !== h) trail.push(h);
+  route();
+});
+$("homeLink").onclick = e => { if (hk() === "#/") { e.preventDefault(); loadDash(); } };   // logo = home
