@@ -43,26 +43,37 @@ async function sbApi(a, d) {
       const id = newFormId(); q(await SB.from("forms").insert({ ...row, id })); return { success: true, form_id: id };
     }
     case "deleteForm": {
-      const ls = await SB.storage.from("pdfs").list(d.form_id);
-      if (ls.data && ls.data.length) await SB.storage.from("pdfs").remove(ls.data.map(o => d.form_id + "/" + o.name));
+      const walk = async p => { const ls = await SB.storage.from("pdfs").list(p, { limit: 1000 }); let out = []; for (const o of ls.data || []) out = out.concat(o.id ? [p + "/" + o.name] : await walk(p + "/" + o.name)); return out; };
+      const paths = await walk(d.form_id); if (paths.length) await SB.storage.from("pdfs").remove(paths);
       q(await SB.from("forms").delete().eq("id", d.form_id)); return { success: true };
     }
     case "getResponses": {
-      const rows = q(await SB.from("responses").select("data,pdf_path,created_at").eq("form_id", d.form_id).order("created_at", { ascending: false }).limit(2000));
-      return { success: true, responses: rows.map(r => ({ ...r.data, submitted_at: r.created_at, pdf_path: r.pdf_path })) };
+      const rows = q(await SB.from("responses").select("data,pdf_path,files,created_at").eq("form_id", d.form_id).order("created_at", { ascending: false }).limit(2000));
+      return { success: true, responses: rows.map(r => ({ ...r.data, submitted_at: r.created_at, pdf_path: r.pdf_path, files: r.files || {} })) };
     }
     case "submitResponse": {
       if (d.hp) return { success: true };
       const path = d.form_id + "/" + d.sub_id + ".pdf", bytes = Uint8Array.from(atob(d.pdf), c => c.charCodeAt(0));
       const up = await SB.storage.from("pdfs").upload(path, new Blob([bytes], { type: "application/pdf" }), { contentType: "application/pdf" });
       if (up.error) throw new Error("Could not save the PDF: " + up.error.message);
-      const r = await SB.rpc("submit_response", { p_form_id: d.form_id, p_sub_id: d.sub_id, p_data: d.response, p_files: d.files, p_pdf_path: path });
+      const paths = {};   // each photo is saved as its own image file: <form>/<submission>/<field>.jpg
+      for (const [fid, url] of Object.entries(d.images || {})) {
+        const ip = d.form_id + "/" + d.sub_id + "/" + fid + ".jpg", ur = await SB.storage.from("pdfs").upload(ip, dataUrlBlob(url), { contentType: "image/jpeg" });
+        if (ur.error) throw new Error("Could not save the image: " + ur.error.message);
+        paths[fid] = ip;
+      }
+      const r = await SB.rpc("submit_response", { p_form_id: d.form_id, p_sub_id: d.sub_id, p_data: d.response, p_files: paths, p_pdf_path: path });
       if (r.error) { await SB.storage.from("pdfs").remove([path]); if (r.error.code === "23505") return { success: true, duplicate: true }; throw new Error(r.error.message); }
       return { success: true };
+    }
+    case "signUrls": {
+      const r = q(await SB.storage.from("pdfs").createSignedUrls(d.paths, d.expires || 3600));
+      return { success: true, urls: Object.fromEntries(r.filter(x => x.signedUrl).map(x => [x.path, x.signedUrl])) };
     }
   }
   throw new Error("Unknown action");
 }
+const dataUrlBlob = u => { const [h, b] = u.split(","), m = /data:([^;]+)/.exec(h)[1], bin = atob(b); return new Blob([Uint8Array.from(bin, c => c.charCodeAt(0))], { type: m }); };
 
 function toast(msg, type = "ok") {
   const t = document.createElement("div");
@@ -118,7 +129,7 @@ async function mockApi(a, d) {
     case "getResponses": return { success: true, responses: [...(DB.get("sf_r_" + d.form_id) || [])].reverse() };
     case "submitResponse": {
       const f = find(d.form_id); if (!f || f.status !== "published") throw new Error("This form is not available.");
-      const r = d.response || {}, row = { submitted_at: new Date().toISOString(), pdf_url: "" };
+      const r = d.response || {}, row = { submitted_at: new Date().toISOString(), pdf_url: "", files: d.images || {} };
       f.fields.forEach(x => { if (["photo", "signature"].includes(x.type)) return; const v = Array.isArray(r[x.id]) ? r[x.id].join(", ") : String(r[x.id] || ""); row[x.id] = v; });
       DB.set("sf_r_" + f.id, [...(DB.get("sf_r_" + f.id) || []), row]); return { success: true };
     }
