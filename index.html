@@ -8,7 +8,7 @@
 
 <div id="loginPage" class="auth hidden">
   <aside class="auth-side">
-    <div class="brand"><img class="logo-img" src="logo/logo-mark-light.svg" alt="Formora logo"><b>Formora</b></div>
+    <div class="brand"><img class="logo-img" src="logo/logo-mark.svg" alt="Formora logo"><b>Formora</b></div>
     <h2>Build forms. Collect responses. Print branded PDFs.</h2>
     <ul><li>A branded A4 PDF for every submission</li><li>Logo watermark and blank signature space</li><li>Your forms and responses stay private to your account</li></ul>
   </aside>
@@ -47,14 +47,14 @@
 </div>
 
 <div id="app" class="hidden">
-<header class="top"><div class="brand"><img class="logo-img" src="logo/logo-mark-light.svg" alt="Formora logo"><b>Formora</b></div><div class="row"><span id="avatar" class="avatar">A</span><span id="me" class="me"></span><button class="btn" id="logout">Sign out</button></div></header>
+<header class="top"><a class="brand" id="homeLink" href="#/" title="Home" aria-label="Formora home"><img class="logo-img" src="logo/logo-mark.svg" alt="Formora logo"><b>Formora</b></a><div class="row"><span id="avatar" class="avatar">A</span><span id="me" class="me"></span><button class="btn" id="logout">Sign out</button></div></header>
 <div id="demoBar" class="demo hidden">Demo mode · no backend connected. Data is saved only in this browser. · <a href="?login">Preview login / sign-up page</a></div>
 <main class="wrap">
 
 <section id="dash">
   <div class="hero">
     <div class="hero-top"><div><h1>Welcome back, <span id="heroName">Admin</span></h1><span class="pill" id="heroDate"></span><p>Here's an overview of your forms and responses</p></div>
-      <div class="row"><button class="btn glass" onclick="openBuilder()">+ New form</button><button class="btn glass" onclick="refresh()" title="Refresh" aria-label="Refresh"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.5-4M4 4v4h4M4 13a8 8 0 0 0 14.5 4M20 20v-4h-4"/></svg></button></div></div>
+      <div class="row"><button class="btn glass" onclick="openBuilder()">+ New form</button><button class="btn glass" onclick="loadDash()" title="Refresh" aria-label="Refresh"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.5-4M4 4v4h4M4 13a8 8 0 0 0 14.5 4M20 20v-4h-4"/></svg></button></div></div>
     <div class="hero-stats">
       <div class="gstat"><div class="gi"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg></div><span>Total forms</span><strong id="sTotal">0</strong><small>created by you</small></div>
       <div class="gstat"><div class="gi"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5"/></svg></div><span>Published</span><strong id="sPub">0</strong><small>live right now</small></div>
@@ -68,7 +68,7 @@
 
 <section id="builder" class="hidden">
   <div class="head"><div><h1 id="bTitle">New form</h1><p class="muted">Organization details and form fields</p></div>
-    <button class="btn" onclick="refresh()">← Back</button></div>
+    <button class="btn" onclick="goBack()">← Back</button></div>
   <div class="card pad">
     <h2>Organization</h2>
     <div class="grid">
@@ -108,7 +108,7 @@
 
 <section id="resp" class="hidden">
   <div class="head"><div><h1 id="rTitle">Responses</h1><p class="muted" id="rCount"></p></div>
-    <div class="row"><button class="btn pri" id="btnExp" onclick="exportPdf()">Download PDF</button><button class="btn" onclick="exportCsv()">Download CSV</button><button class="btn" onclick="refresh()">← Back</button></div></div>
+    <div class="row"><button class="btn pri" id="btnExp" onclick="exportPdf()">Download PDF</button><button class="btn" onclick="exportCsv()">Download CSV</button><button class="btn" onclick="goBack()">← Back</button></div></div>
   <div class="card"><div class="pad filters"><input id="rSearch" placeholder="Search responses..." oninput="renderResp()"><label class="inl">From<input id="rFrom" type="date" onchange="renderResp()"></label><label class="inl">To<input id="rTo" type="date" onchange="renderResp()"></label><button class="btn sm" onclick="clearFilters()">Clear</button></div></div>
   <div id="rSummary"></div>
   <div class="card">
@@ -124,6 +124,7 @@
   <p class="muted">The person must sign in with this same email. The form then appears on their dashboard.</p>
   <div class="share-row"><input id="shEmail" type="email" placeholder="name@example.com"><select id="shRole"><option value="viewer">Viewer</option><option value="editor">Editor</option></select><button class="btn pri" onclick="addShare()">Add</button></div>
   <div id="shList"></div></div></div>
+<div id="lb" class="modal hidden" onclick="this.classList.add('hidden')"><img id="lbImg" alt="" style="max-width:94vw;max-height:90vh;border-radius:10px;background:#fff"></div>
 <div id="capHost"></div>
 
 <div id="fm" class="modal hidden"><div class="modal-box">
