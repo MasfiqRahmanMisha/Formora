@@ -106,7 +106,7 @@ function buildPaper(target) {
     ${sigs.length ? `<div class="sigs">${sigRows(sigs)}</div>` : ""}
     <div class="paper-footer">${F.address ? `<div>${esc(F.address)}</div>` : ""}${contact ? `<div>${contact}</div>` : ""}${F.footer_text ? `<div>${esc(F.footer_text)}</div>` : ""}</div>`;
 }
-function preview() { if (!validate()) return; buildPaper($("paper")); $("pdfModal").classList.remove("hidden"); }
+function preview() { if (!validate()) return; buildPaper($("paper")); $("pdfModal").classList.remove("hidden"); $("paper").style.zoom = Math.min(1, ($("paper").parentElement.clientWidth - 32) / 794); }
 function closePdf() { $("pdfModal").classList.add("hidden"); }
 const loadImg = src => new Promise(res => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = src; });
 
@@ -122,7 +122,7 @@ async function submit(e) {
   try {
     const pdf = await makePdf(); lastPdf = pdf;
     await api("submitResponse", { form_id: F.id, sub_id: crypto.randomUUID(), hp: $("hp").value, response: values(),
-      files: Object.fromEntries(Object.keys(files).map(k => [k, true])), pdf: pdf.output("datauristring").split("base64,")[1] });
+      images: files, pdf: pdf.output("datauristring").split("base64,")[1] });
     $("area").classList.add("hidden"); $("done").classList.remove("hidden"); $("btnDl2").onclick = () => download(lastPdf); scrollTo(0, 0);
   } catch (x) { toast(x.message, "err"); sending = false; b.disabled = false; b.textContent = "Submit"; }
 }
